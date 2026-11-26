@@ -1,4 +1,5 @@
-import { ArrayNotEmpty, ArrayUnique, IsArray, IsDateString, IsInt } from "class-validator";
+import { ArrayNotEmpty, ArrayUnique, IsArray, IsDateString, IsInt, Max, Min } from "class-validator";
+import { Type } from "class-transformer";
 
 export class CreateAgendamentoDto {
     @IsInt()
@@ -15,4 +16,10 @@ export class CreateAgendamentoDto {
     @ArrayUnique()
     @IsInt({ each: true })
     servicoIds: number[];
+
+    @Type(() => Number)
+    @IsInt()
+    @Min(-720)
+    @Max(840)
+    timezoneOffset: number;
 }

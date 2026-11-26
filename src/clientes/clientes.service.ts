@@ -44,6 +44,9 @@ export class ClientesService {
     await this.empresas.validarEmpresaAtiva(empresaId);
 
     await this.validaCliente(empresaId, id)
+    if (clienteData.telefone) {
+      await this.validaTelefoneDisponivel(empresaId, clienteData.telefone, id)
+    }
 
     return this.prisma.cliente.update({
       data: clienteData,
@@ -61,6 +64,12 @@ export class ClientesService {
 
     await this.empresas.validarEmpresaAtiva(empresaId);
     await this.validaCliente(empresaId, id)
+    const atendimentos = await this.prisma.agendamento.count({
+      where: { clienteId: id, empresaId }
+    })
+    if (atendimentos > 0) {
+      throw new ConflictException('O cliente possui histórico de agendamentos e não pode ser excluído')
+    }
 
     return this.prisma.cliente.delete({
       where: {

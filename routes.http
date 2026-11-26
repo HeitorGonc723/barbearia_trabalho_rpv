@@ -4,7 +4,7 @@ Test: Daniel
 
 {
     "nome": "Barbearia do Renan",
-    "cnpj": "7Y.G43.BY2/0001-05"
+    "cnpj": "12.345.678/9012"
 }
 
 ### 
@@ -23,6 +23,16 @@ Content-Type: application/json
 
 ###
 GET http://localhost:3000/clientes
+Content-Type: application/json
+x-empresa-id: 1
+
+###
+GET http://localhost:3000/agendamentos
+Content-Type: application/json
+x-empresa-id: 1
+
+###
+GET http://localhost:3000/agendamentos/disponibilidade?profissionalId=1&data=2026-12-01&servicoIds=1,2&timezoneOffset=180
 Content-Type: application/json
 x-empresa-id: 1
 
@@ -110,6 +120,7 @@ x-empresa-id: 1
 {
     "clienteId": 2,
     "profissionalId": 1,
-    "inicio": "2026-11-13T21:00:00-03:00",
-    "servicoIds": [2,3]
+    "inicio": "2026-12-01T12:00:00.000Z",
+    "servicoIds": [2,3],
+    "timezoneOffset": 180
 }
