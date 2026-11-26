@@ -1,3 +1,5 @@
+import { formatDateForInput, parseDateFromInput } from './date-format.js';
+
 const app = document.querySelector('#app');
 const toastRegion = document.querySelector('#toast-region');
 const navItems = [
@@ -167,7 +169,7 @@ function appointmentRows(appointments, actions = false) {
   return appointments.map((item) => {
     const delayed = item.status === 'AGENDADO' && new Date(item.fim) < new Date();
     return `<tr>
-      <td><span class="time-cell">${formatTime(item.inicio)}</span><span class="secondary-cell">${formatDate(item.inicio, { weekday: 'short', day: '2-digit', month: 'short' })}</span></td>
+      <td><span class="time-cell">${formatTime(item.inicio)}</span><span class="secondary-cell">${formatDate(item.inicio, { day: '2-digit', month: '2-digit', year: 'numeric' })}</span></td>
       <td><span class="primary-cell">${escapeHtml(item.cliente?.nome || 'Cliente removido')}</span><span class="secondary-cell">${escapeHtml(item.cliente?.telefone || '')}</span></td>
       <td><span class="primary-cell">${escapeHtml(item.profissional?.nome || '—')}</span><span class="secondary-cell">${escapeHtml(serviceNames(item))}</span></td>
       <td>${statusBadge(item.status)}${delayed ? '<span class="secondary-cell" style="color:var(--red)">Atrasado · precisa de atenção</span>' : ''}</td>
@@ -200,7 +202,7 @@ function renderAppointments() {
     <div class="page-heading"><div><div class="eyebrow">Agenda da barbearia</div><h1>Agendamentos</h1><p>Encontre horários, acompanhe atendimentos e registre o desfecho.</p></div><button class="button" data-action="new-appointment">＋ Agendar</button></div>
     <div class="toolbar">
       <input class="search" data-filter="busca" type="search" placeholder="Buscar cliente, telefone ou profissional..." value="${escapeHtml(state.filters.busca)}">
-      <input class="field" data-filter="data" type="date" aria-label="Filtrar por data" value="${escapeHtml(state.filters.data)}">
+      <input class="field" data-filter="data" type="text" inputmode="numeric" maxlength="10" placeholder="DD/MM/AAAA" aria-label="Filtrar por data" value="${formatDateForInput(state.filters.data)}">
       <select class="field" data-filter="status" aria-label="Filtrar por status">
         <option value="">Todos os status</option>
         <option value="AGENDADO" ${state.filters.status === 'AGENDADO' ? 'selected' : ''}>Aguardando</option>
@@ -359,19 +361,24 @@ function openAppointmentForm(prefilledCustomerId) {
     return;
   }
   const today = localDate();
-  const defaultCustomer = prefilledCustomerId || '';
+  const defaultCustomer = state.customers.find(
+    (customer) => String(customer.id) === String(prefilledCustomerId)
+  );
   const serviceOptions = state.services.map((service) => `
     <div class="service-option">
       <label><input type="checkbox" name="servicoIds" value="${service.id}" data-duration="${service.duracaoMin}" data-price="${service.preco}">
         <span class="primary-cell">${escapeHtml(service.nome)}<span class="secondary-cell">${service.duracaoMin} min</span></span></label>
       <span>${money(service.preco)}</span>
     </div>`).join('');
-  const customers = state.customers.map((customer) => `<option value="${customer.id}" ${String(customer.id) === String(defaultCustomer) ? 'selected' : ''}>${escapeHtml(customer.nome)} · ${escapeHtml(customer.telefone)}</option>`).join('');
   const pros = state.professionals.filter((person) => person.ativo).map((person) => `<option value="${person.id}">${escapeHtml(person.nome)}</option>`).join('');
   const modal = showModal('Novo agendamento', `<form id="appointment-form">
     <div class="form-grid">
-      <div class="form-field full"><label for="clienteBusca">Encontrar cliente por nome ou telefone</label><input id="clienteBusca" type="search" class="search" placeholder="Digite parte do nome ou telefone..." autocomplete="off"></div>
-      <div class="form-field full"><label for="clienteId">Cliente</label><select id="clienteId" name="clienteId" required><option value="">Selecione o cliente</option>${customers}</select>
+      <div class="form-field full"><label for="clienteBusca">Cliente</label>
+        <div class="customer-picker">
+          <input id="clienteBusca" name="clienteBusca" type="search" class="search" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="cliente-suggestions" placeholder="Digite o nome ou telefone..." autocomplete="off" required value="${defaultCustomer ? escapeHtml(`${defaultCustomer.nome} · ${defaultCustomer.telefone}`) : ''}">
+          <input id="clienteId" name="clienteId" type="hidden" value="${defaultCustomer ? defaultCustomer.id : ''}">
+          <div id="cliente-suggestions" class="customer-suggestions" role="listbox" hidden></div>
+        </div>
         <details class="inline-create"><summary>Cliente novo? Cadastrar sem sair do agendamento</summary><div class="form-grid">
           ${field('Nome completo', 'novoNome', 'text', '', false, 'Nome do cliente')}
           ${field('Telefone com DDD', 'novoTelefone', 'tel', '', false, '11999999999')}
@@ -379,7 +386,7 @@ function openAppointmentForm(prefilledCustomerId) {
         </div></details>
       </div>
       <div class="form-field"><label for="profissionalId">Profissional</label><select id="profissionalId" name="profissionalId" required><option value="">Selecione</option>${pros}</select></div>
-      <div class="form-field"><label for="data">Data</label><input id="data" name="data" type="date" min="${today}" value="${today}" required></div>
+      <div class="form-field"><label for="data">Data</label><input id="data" name="data" type="text" inputmode="numeric" maxlength="10" pattern="[0-9]{2}/[0-9]{2}/[0-9]{4}" placeholder="DD/MM/AAAA" value="${formatDateForInput(today)}" required></div>
       <div class="form-field full"><label>Serviços</label><div class="service-options">${serviceOptions || '<p class="hint">Cadastre ao menos um serviço antes de agendar.</p>'}</div><span class="hint" id="duration-hint">Selecione o(s) serviço(s) para consultar horários.</span></div>
       <div class="form-field full"><label>Horários livres <span class="hint">(09h–18h, intervalos de 15 min)</span></label><div id="slot-list" class="slot-list"><span class="hint">Escolha profissional, serviços e data.</span></div><input type="hidden" name="inicio" required></div>
     </div>
@@ -387,17 +394,86 @@ function openAppointmentForm(prefilledCustomerId) {
   </form>`, 'NOVO ATENDIMENTO');
   const form = modal.querySelector('#appointment-form');
   const slots = modal.querySelector('#slot-list');
+  const customerSearch = form.elements.clienteBusca;
+  const customerId = form.elements.clienteId;
+  const customerSuggestions = modal.querySelector('#cliente-suggestions');
   const selectedIds = () => [...form.querySelectorAll('input[name="servicoIds"]:checked')].map((input) => input.value);
   let selectedSlot = null;
+  let activeCustomerSuggestion = -1;
 
-  form.elements.clienteBusca.addEventListener('input', () => {
-    const term = form.elements.clienteBusca.value.trim().toLocaleLowerCase('pt-BR');
+  function hideCustomerSuggestions() {
+    customerSuggestions.hidden = true;
+    customerSearch.setAttribute('aria-expanded', 'false');
+    customerSearch.removeAttribute('aria-activedescendant');
+    activeCustomerSuggestion = -1;
+  }
+
+  function selectCustomer(id) {
+    const customer = state.customers.find((item) => String(item.id) === String(id));
+    if (!customer) return;
+    customerId.value = String(customer.id);
+    customerSearch.value = `${customer.nome} · ${customer.telefone}`;
+    customerSearch.setCustomValidity('');
+    hideCustomerSuggestions();
+  }
+
+  function showCustomerSuggestions() {
+    const term = customerSearch.value.trim().toLocaleLowerCase('pt-BR');
+    customerId.value = '';
+    activeCustomerSuggestion = -1;
+    customerSearch.removeAttribute('aria-activedescendant');
+    if (!term) {
+      hideCustomerSuggestions();
+      return;
+    }
+
     const matches = state.customers.filter((customer) =>
       `${customer.nome} ${customer.telefone}`.toLocaleLowerCase('pt-BR').includes(term)
     );
-    form.elements.clienteId.innerHTML = `<option value="">${matches.length ? 'Selecione o cliente' : 'Nenhum cliente encontrado'}</option>${matches.map((customer) =>
-      `<option value="${customer.id}">${escapeHtml(customer.nome)} · ${escapeHtml(customer.telefone)}</option>`
-    ).join('')}`;
+    customerSuggestions.innerHTML = matches.length
+      ? matches.map((customer) => `
+        <button id="cliente-option-${customer.id}" class="customer-suggestion" type="button" role="option" aria-selected="false" data-customer-id="${customer.id}">
+          <strong>${escapeHtml(customer.nome)}</strong>
+          <span>${escapeHtml(customer.telefone)}</span>
+        </button>`).join('')
+      : '<div class="customer-suggestions-empty">Nenhum cliente encontrado.</div>';
+    customerSuggestions.hidden = false;
+    customerSearch.setAttribute('aria-expanded', 'true');
+    customerSuggestions.querySelectorAll('[data-customer-id]').forEach((option) => {
+      option.addEventListener('click', () => selectCustomer(option.dataset.customerId));
+    });
+  }
+
+  function moveCustomerSuggestion(direction) {
+    const options = [...customerSuggestions.querySelectorAll('[data-customer-id]')];
+    if (!options.length) return;
+    activeCustomerSuggestion = (activeCustomerSuggestion + direction + options.length) % options.length;
+    options.forEach((option, index) => option.setAttribute('aria-selected', String(index === activeCustomerSuggestion)));
+    customerSearch.setAttribute('aria-activedescendant', options[activeCustomerSuggestion].id);
+    options[activeCustomerSuggestion].scrollIntoView({ block: 'nearest' });
+  }
+
+  customerSearch.addEventListener('input', () => {
+    customerSearch.setCustomValidity('');
+    showCustomerSuggestions();
+  });
+  customerSearch.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowDown' && !customerSuggestions.hidden) {
+      event.preventDefault();
+      moveCustomerSuggestion(1);
+    } else if (event.key === 'ArrowUp' && !customerSuggestions.hidden) {
+      event.preventDefault();
+      moveCustomerSuggestion(-1);
+    } else if (event.key === 'Enter' && activeCustomerSuggestion >= 0) {
+      event.preventDefault();
+      const option = customerSuggestions.querySelectorAll('[data-customer-id]')[activeCustomerSuggestion];
+      selectCustomer(option.dataset.customerId);
+    } else if (event.key === 'Escape') {
+      hideCustomerSuggestions();
+    }
+  });
+  modal.addEventListener('click', (event) => {
+    if (!event.target.closest('.customer-picker')) hideCustomerSuggestions();
   });
 
   modal.querySelector('[data-create-inline-customer]').addEventListener('click', async (event) => {
@@ -411,8 +487,10 @@ function openAppointmentForm(prefilledCustomerId) {
     button.disabled = true;
     try {
       const customer = await request('/clientes', { method: 'POST', body: JSON.stringify({ nome, telefone }) });
-      form.elements.clienteId.add(new Option(`${customer.nome} · ${customer.telefone}`, customer.id, true, true));
-      form.elements.clienteBusca.value = customer.nome;
+      customerId.value = String(customer.id);
+      customerSearch.value = `${customer.nome} · ${customer.telefone}`;
+      customerSearch.setCustomValidity('');
+      hideCustomerSuggestions();
       form.elements.novoNome.value = '';
       form.elements.novoTelefone.value = '';
       toast('Cliente cadastrado e selecionado.');
@@ -427,11 +505,17 @@ function openAppointmentForm(prefilledCustomerId) {
     form.elements.inicio.value = '';
     const services = selectedIds();
     const profissionalId = form.elements.profissionalId.value;
-    const date = form.elements.data.value;
+    const enteredDate = form.elements.data.value.trim();
+    const date = parseDateFromInput(enteredDate);
     if (!services.length || !profissionalId || !date) {
-      slots.innerHTML = '<span class="hint">Escolha profissional, serviços e data.</span>';
+      form.elements.data.setCustomValidity(date === null ? 'Informe uma data válida no formato DD/MM/AAAA.' : '');
+      slots.innerHTML = date === null
+        ? '<span class="inline-error">Informe uma data válida no formato DD/MM/AAAA.</span>'
+        : '<span class="hint">Escolha profissional, serviços e data.</span>';
       return;
     }
+    form.elements.data.setCustomValidity('');
+    form.elements.data.value = formatDateForInput(date);
     const duration = [...form.querySelectorAll('input[name="servicoIds"]:checked')].reduce((sum, input) => sum + Number(input.dataset.duration), 0);
     modal.querySelector('#duration-hint').textContent = `Duração estimada: ${duration} min · Total: ${money([...form.querySelectorAll('input[name="servicoIds"]:checked')].reduce((sum, input) => sum + Number(input.dataset.price), 0))}`;
     slots.innerHTML = '<span class="hint">Consultando disponibilidade...</span>';
@@ -453,19 +537,31 @@ function openAppointmentForm(prefilledCustomerId) {
     }
   }
 
-  form.querySelectorAll('select, input[type="date"], input[type="checkbox"]').forEach((input) => input.addEventListener('change', findSlots));
+  form.querySelectorAll('select, input[name="data"], input[type="checkbox"]').forEach((input) => input.addEventListener('change', findSlots));
+  form.elements.data.addEventListener('input', () => form.elements.data.setCustomValidity(''));
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
+    if (!customerId.value) {
+      customerSearch.setCustomValidity('Selecione um cliente nas opções da lista.');
+      customerSearch.reportValidity();
+      return;
+    }
+    const date = parseDateFromInput(form.elements.data.value);
+    if (!date) {
+      form.elements.data.setCustomValidity('Informe uma data válida no formato DD/MM/AAAA.');
+      form.elements.data.reportValidity();
+      return;
+    }
     if (!selectedSlot) {
       toast('Escolha um horário disponível antes de confirmar.', 'error');
       return;
     }
     const payload = {
-      clienteId: Number(form.elements.clienteId.value),
+      clienteId: Number(customerId.value),
       profissionalId: Number(form.elements.profissionalId.value),
       inicio: selectedSlot,
       servicoIds: selectedIds().map(Number),
-      timezoneOffset: new Date(`${form.elements.data.value}T12:00:00`).getTimezoneOffset(),
+      timezoneOffset: new Date(`${date}T12:00:00`).getTimezoneOffset(),
     };
     const submit = form.querySelector('button[type="submit"], .form-footer .button:not(.secondary)');
     submit.disabled = true;
@@ -591,6 +687,10 @@ document.addEventListener('click', async (event) => {
 document.addEventListener('input', (event) => {
   const filter = event.target.dataset.filter;
   if (!filter) return;
+  if (filter === 'data') {
+    event.target.setCustomValidity('');
+    return;
+  }
   state.filters[filter] = event.target.value;
   if (filter === 'busca' && ['clientes', 'agendamentos'].includes(state.page)) {
     const position = event.target.selectionStart;
@@ -603,7 +703,18 @@ document.addEventListener('input', (event) => {
 document.addEventListener('change', (event) => {
   const filter = event.target.dataset.filter;
   if (!filter) return;
-  state.filters[filter] = event.target.value;
+  if (filter === 'data') {
+    const date = parseDateFromInput(event.target.value);
+    if (date === null) {
+      event.target.setCustomValidity('Informe uma data válida no formato DD/MM/AAAA.');
+      event.target.reportValidity();
+      return;
+    }
+    event.target.setCustomValidity('');
+    state.filters.data = date;
+  } else {
+    state.filters[filter] = event.target.value;
+  }
   renderPage();
 });
 
