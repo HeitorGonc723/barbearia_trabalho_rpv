@@ -9,6 +9,7 @@ import { ClientesModule } from './clientes/clientes.module.js';
 import { ProfissionaisModule } from './profissionais/profissionais.module.js';
 import { ServicosModule } from './servicos/servicos.module.js';
 import { AgendamentosModule } from './agendamentos/agendamentos.module.js';
+import { AuthModule } from './auth/auth.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -25,15 +26,14 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       isGlobal: true,
     }),
     PrismaModule,
+    AuthModule,
     EmpresasModule,
     ClientesModule,
     ProfissionaisModule,
     ServicosModule,
-    AgendamentosModule
+    AgendamentosModule,
   ],
   controllers: [AppController],
   providers: [AppService],
 })
-
-
-export class AppModule { }
+export class AppModule {}

@@ -1,23 +1,39 @@
-import { Transform } from 'class-transformer'
-import { IsNotEmpty, IsOptional, IsString, Matches } from 'class-validator'
-
-const normalizarCnpj = ({ value }: { value: unknown }) => {
-    return typeof value === 'string' ? value.replace(/[./-]/g, '') : value
-}
+import { Transform } from 'class-transformer';
+import {
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsTimeZone,
+  MaxLength,
+  ValidateBy,
+} from 'class-validator';
+import { cnpjValido, normalizarCnpj } from '../../../public/cnpj.js';
 
 export class CreateEmpresaDto {
-    @IsString()
-    @IsNotEmpty()
-    nome: string;
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(191)
+  nome: string;
 
-    @Transform(normalizarCnpj)
-    @IsString()
-    @Matches(/^\d{12}$/, {
-        message: "CNPJ deve conter exatamente 12 números"
-    })
-    cnpj: string;
+  @Transform(({ value }: { value: unknown }) => normalizarCnpj(value) ?? '')
+  @ValidateBy(
+    { name: 'cnpjValido', validator: { validate: cnpjValido } },
+    {
+      message:
+        'Informe um CNPJ válido de 14 posições com os dois dígitos verificadores',
+    },
+  )
+  cnpj: string;
 
-    @IsOptional()
-    @IsString()
-    telefone?: string;
+  @IsOptional()
+  @IsString()
+  @MaxLength(191)
+  telefone?: string;
+
+  @IsOptional()
+  @MaxLength(100)
+  @IsTimeZone({
+    message: 'Informe um fuso horário IANA, como America/Sao_Paulo',
+  })
+  fusoHorario?: string;
 }

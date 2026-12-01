@@ -1,4 +1,165 @@
-{
-  "singleQuote": true,
-  "trailingComma": "all"
-}
+# Análise, execução e atualização do sistema
+
+Você deverá atuar como desenvolvedor Full Stack sênior, com foco em segurança, banco de dados, desempenho e qualidade de código.
+
+## 1. Análise inicial do projeto
+
+Antes de realizar qualquer alteração:
+
+- Analise toda a estrutura de pastas e arquivos do projeto.
+- Identifique as tecnologias, frameworks e bibliotecas utilizadas.
+- Entenda o funcionamento do frontend, backend, API e banco de dados.
+- Analise os arquivos de configuração, Prisma, migrations e seed.
+- Identifique erros, vulnerabilidades e inconsistências.
+- Entenda as regras de negócio existentes.
+- Verifique o estado atual do Git e preserve as alterações existentes.
+
+## 2. Instalação e execução
+
+Você está autorizado a instalar as dependências necessárias para executar este projeto.
+
+- Verifique quais dependências já estão instaladas.
+- Instale somente o que for necessário, respeitando as versões do projeto.
+- Configure o ambiente de desenvolvimento.
+- Verifique as variáveis de ambiente sem expor informações sensíveis.
+- Configure o banco de dados local de desenvolvimento.
+- Execute as migrations e o seed em um banco de testes, sem comprometer dados existentes.
+- Inicialize o frontend e o backend.
+- Verifique se todas as funcionalidades estão operacionais.
+- Realize testes reais no sistema e na API.
+
+Não instale programas desnecessários, não altere configurações globais do computador e não utilize comandos destrutivos.
+
+## 3. Pontos de atenção que deverão ser analisados
+
+Os problemas abaixo foram identificados anteriormente pela leitura do código, mas ainda precisam ser confirmados com o sistema e o banco de dados em execução.
+
+### 3.1. Validação de CNPJ
+
+Atualmente, o sistema aparentemente valida CNPJs com apenas 12 números.
+
+- Corrigir a validação para 14 posições.
+- Garantir compatibilidade com CNPJs numéricos e alfanuméricos.
+- Validar corretamente os dois dígitos verificadores.
+- Consultar o padrão oficial da Receita Federal.
+- Garantir a compatibilidade entre frontend, backend e banco de dados.
+
+### 3.2. Inconsistência no seed
+
+O arquivo seed.sql aparentemente insere CNPJs de 14 posições diretamente no banco, sem passar pela mesma validação da aplicação.
+
+- Padronizar as regras de validação.
+- Garantir que os dados de demonstração sejam válidos.
+- Evitar divergências entre o seed e a aplicação.
+
+### 3.3. Horários e fuso horário
+
+Existe a possibilidade de horários cadastrados no seed serem interpretados incorretamente pelo Prisma.
+
+- Verificar como os horários são armazenados e recuperados.
+- Padronizar o armazenamento de instantes em UTC.
+- Exibir corretamente os horários no fuso da empresa.
+- Verificar se um atendimento marcado às 10h realmente aparece às 10h.
+- Testar possíveis inconsistências de data e horário.
+
+### 3.4. Agendamentos simultâneos
+
+Existe a possibilidade de duas requisições simultâneas criarem agendamentos conflitantes.
+
+- Testar requisições concorrentes.
+- Implementar transações e mecanismos de proteção adequados ao banco utilizado.
+- Impedir agendamentos duplicados ou conflitantes.
+- Garantir a integridade dos dados mesmo quando vários usuários utilizarem o sistema simultaneamente.
+
+### 3.5. Manipulação do fuso horário pelo cliente
+
+Atualmente, quem utiliza a API pode enviar um timezoneOffset diferente e possivelmente contornar as regras de horário comercial.
+
+- Definir o fuso horário da empresa no servidor.
+- Não confiar exclusivamente nas informações enviadas pelo cliente.
+- Validar os horários diretamente no backend.
+- Impedir agendamentos fora do horário permitido.
+
+### 3.6. Indicador de atendimentos de hoje
+
+O painel aparentemente contabiliza apenas os atendimentos com status AGENDADO, embora o indicador informe o total de atendimentos.
+
+- Verificar a consulta responsável pelo indicador.
+- Identificar quais status devem ser contabilizados.
+- Corrigir a consulta ou o rótulo conforme a regra de negócio.
+- Garantir que os indicadores apresentem informações reais.
+
+### 3.7. Autenticação e segurança
+
+Atualmente, existe a possibilidade de acessar informações de outras empresas alterando o cabeçalho x-empresa-id.
+
+- Avaliar a segurança da arquitetura multiempresa.
+- Planejar um sistema de autenticação.
+- Implementar autorização e controle de permissões.
+- Garantir que cada usuário tenha acesso somente às empresas autorizadas.
+- Validar permissões em todas as rotas protegidas.
+- Proteger senhas, tokens e informações sensíveis.
+- Criar testes de isolamento entre empresas.
+
+Separar os dados por empresa não significa garantir a segurança do acesso.
+
+### 3.8. Organização do README
+
+- Remover informações duplicadas.
+- Corrigir problemas de codificação.
+- Padronizar o arquivo em UTF-8.
+- Atualizar as instruções de instalação e execução.
+- Documentar as tecnologias e funcionalidades utilizadas.
+- Documentar as configurações necessárias sem incluir credenciais reais.
+
+## 4. Relatório antes das alterações
+
+Após analisar e executar o sistema, apresente um relatório contendo:
+
+- Tecnologias identificadas.
+- Dependências instaladas.
+- Situação atual do frontend, backend e banco de dados.
+- Funcionalidades que estão operacionais.
+- Problemas confirmados por testes.
+- Problemas ainda não reproduzidos.
+- Vulnerabilidades encontradas.
+- Arquivos que precisarão ser modificados.
+- Nível de prioridade de cada problema.
+- Plano de implementação das melhorias.
+- Possíveis impactos das alterações.
+
+Não apresente problemas como confirmados sem evidências.
+
+## 5. Regras obrigatórias
+
+- Preserve a identidade visual do sistema.
+- Não modifique funcionalidades que já estão funcionando sem necessidade.
+- Não recrie o projeto do zero.
+- Preserve a estrutura original sempre que possível.
+- Não apague dados existentes.
+- Não exponha credenciais.
+- Não realize commits ou pushes sem autorização.
+- Não utilize soluções improvisadas que apenas escondam os erros.
+- Priorize segurança, estabilidade e manutenção.
+- Execute testes após cada futura alteração.
+- Seja transparente sobre qualquer limitação encontrada.
+
+## 6. Ordem de execução
+
+**Fase 1:** analisar o código completo.
+
+**Fase 2:** instalar as dependências necessárias.
+
+**Fase 3:** executar o sistema e o banco de dados.
+
+**Fase 4:** reproduzir os problemas e realizar testes.
+
+**Fase 5:** apresentar o diagnóstico completo e o plano de atualização.
+
+**Fase 6:** após minha autorização, implementar as melhorias.
+
+**Fase 7:** executar testes de regressão e validar o sistema atualizado.
+
+IMPORTANTE: neste primeiro momento, você está autorizado a analisar, instalar as dependências, configurar o ambiente de desenvolvimento e executar testes. Não comece a implementar as atualizações antes de apresentar o diagnóstico e receber minha autorização.
+
+Comece agora pela análise completa do projeto. Não se limite a explicar o que pretende fazer: utilize as ferramentas disponíveis para executar e verificar o sistema de verdade.

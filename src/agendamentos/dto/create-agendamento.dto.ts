@@ -1,25 +1,28 @@
-import { ArrayNotEmpty, ArrayUnique, IsArray, IsDateString, IsInt, Max, Min } from "class-validator";
-import { Type } from "class-transformer";
+import {
+  ArrayNotEmpty,
+  ArrayUnique,
+  IsArray,
+  IsDateString,
+  IsInt,
+  Min,
+} from 'class-validator';
 
 export class CreateAgendamentoDto {
-    @IsInt()
-    clienteId: number;
+  @IsInt()
+  @Min(1)
+  clienteId: number;
 
-    @IsInt()
-    profissionalId: number;
+  @IsInt()
+  @Min(1)
+  profissionalId: number;
 
-    @IsDateString()
-    inicio: string;
+  @IsDateString({ strict: true, strictSeparator: true })
+  inicio: string;
 
-    @IsArray()
-    @ArrayNotEmpty()
-    @ArrayUnique()
-    @IsInt({ each: true })
-    servicoIds: number[];
-
-    @Type(() => Number)
-    @IsInt()
-    @Min(-720)
-    @Max(840)
-    timezoneOffset: number;
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayUnique()
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  servicoIds: number[];
 }

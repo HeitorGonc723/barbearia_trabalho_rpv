@@ -36,6 +36,7 @@ h1 { margin-bottom: 10px; font-size: clamp(32px, 5vw, 46px); letter-spacing: -.0
 .company-choice strong { display: block; font-size: 16px; }
 .company-choice span { display: block; margin-top: 5px; color: var(--muted); font-size: 13px; }
 .company-actions { display: flex; gap: 12px; justify-content: center; margin-top: 22px; }
+.login-panel { display: grid; gap: 16px; width: min(420px, 100%); padding: 22px; }
 .layout { min-height: 100vh; display: grid; grid-template-columns: 248px minmax(0, 1fr); }
 .sidebar { display: flex; flex-direction: column; min-height: 100vh; padding: 27px 16px 16px; background: #151816; border-right: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 12px; padding: 0 11px 33px; }

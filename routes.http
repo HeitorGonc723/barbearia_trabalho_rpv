@@ -1,126 +1,59 @@
-POST http://localhost:3000/empresas
+@base = http://127.0.0.1:3000
+@empresa = 1
+@cliente = 1
+@profissional = 1
+@servico = 1
+@data = 2099-12-10
+
+### Login com credenciais vindas do ambiente e cookie do cliente HTTP
+POST {{base}}/auth/login
 Content-Type: application/json
-Test: Daniel
+x-navalha-request: 1
 
 {
-    "nome": "Barbearia do Renan",
-    "cnpj": "12.345.678/9012"
+  "email": "{{$processEnv NAVALHA_API_EMAIL}}",
+  "senha": "{{$processEnv NAVALHA_API_SENHA}}"
 }
 
-### 
+### Sessão atual
+GET {{base}}/auth/sessao
 
-GET http://localhost:3000/empresas
+### Empresas autorizadas
+GET {{base}}/empresas
 
-###
+### Clientes da empresa selecionada
+GET {{base}}/clientes
+x-empresa-id: {{empresa}}
 
-POST http://localhost:3000/clientes
+### Equipe ativa
+GET {{base}}/profissionais?ativos=true
+x-empresa-id: {{empresa}}
+
+### Serviços disponíveis
+GET {{base}}/servicos
+x-empresa-id: {{empresa}}
+
+### Horários disponíveis na data local da empresa
+GET {{base}}/agendamentos/disponibilidade?profissionalId={{profissional}}&data={{data}}&servicoIds={{servico}}
+x-empresa-id: {{empresa}}
+
+### Agendar 10h no fuso America/Sao_Paulo
+POST {{base}}/agendamentos
 Content-Type: application/json
+x-navalha-request: 1
+x-empresa-id: {{empresa}}
 
 {
-    "nome": "Daniel",
-    "telefone": "11999999990"
+  "clienteId": {{cliente}},
+  "profissionalId": {{profissional}},
+  "inicio": "{{data}}T13:00:00.000Z",
+  "servicoIds": [{{servico}}]
 }
 
-###
-GET http://localhost:3000/clientes
-Content-Type: application/json
-x-empresa-id: 1
+### Agenda da empresa por data local
+GET {{base}}/agendamentos?data={{data}}
+x-empresa-id: {{empresa}}
 
-###
-GET http://localhost:3000/agendamentos
-Content-Type: application/json
-x-empresa-id: 1
-
-###
-GET http://localhost:3000/agendamentos/disponibilidade?profissionalId=1&data=2026-12-01&servicoIds=1,2&timezoneOffset=180
-Content-Type: application/json
-x-empresa-id: 1
-
-###
-GET http://localhost:3000/clientes/2
-Content-Type: application/json
-x-empresa-id: 2
-
-###
-PATCH http://localhost:3000/clientes/1
-Content-Type: application/json
-x-empresa-id: 1
-
-{
-    "nome": "Hugo Lagrimante"
-}
-
-###
-DELETE http://localhost:3000/clientes/1
-Content-Type: application/json
-x-empresa-id: 1
-
-###
-POST http://localhost:3000/profissionais
-Content-Type: application/json
-x-empresa-id: 1
-
-{
-    "nome": "Daniel"
-}
-
-###
-GET http://localhost:3000/profissionais?ativos=true 
-Content-Type: application/json
-x-empresa-id: 1
-
-###
-PATCH http://localhost:3000/profissionais/6 
-Content-Type: application/json
-x-empresa-id: 1
-
-{
-    "ativo": false
-}
-
-###
-GET http://localhost:3000/profissionais/7
-Content-Type: application/json
-x-empresa-id: 1
-
-
----
-
-###
-POST http://localhost:3000/servicos
-Content-Type: application/json
-x-empresa-id: 1
-
-{
-    "nome": "Barba",
-    "preco": 40.00,
-    "duracaoMin": 20
-}
-
-
-### 
-PATCH http://localhost:3000/servicos/3
-Content-Type: application/json
-x-empresa-id: 1
-
-{
-    "preco": 45.00
-}
-
-###
-GET http://localhost:3000/servicos
-Content-Type: application/json
-x-empresa-id: 1
-
-### 
-POST http://localhost:3000/agendamentos
-Content-Type: application/json
-x-empresa-id: 1
-
-{
-    "clienteId": 2,
-    "profissionalId": 1,
-    "inicio": "2026-12-01T12:00:00.000Z",
-    "servicoIds": [2,3],
-    "timezoneOffset": 180
-}
+### Sair
+POST {{base}}/auth/logout
+x-navalha-request: 1

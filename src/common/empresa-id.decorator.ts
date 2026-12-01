@@ -1,14 +1,20 @@
-import { BadRequestException, ExecutionContext, createParamDecorator } from "@nestjs/common";
-import { Request } from "express";
+import {
+  InternalServerErrorException,
+  type ExecutionContext,
+  createParamDecorator,
+} from '@nestjs/common';
+import type { RequisicaoAutenticada } from '../auth/auth.decorator.js';
 
 export const EmpresaId = createParamDecorator(
-    (_data: unknown, ctx: ExecutionContext): number => {
-        const request = ctx.switchToHttp().getRequest<Request>();
-        const id = Number(request.headers['x-empresa-id']);
-
-        if (!Number.isInteger(id) || id <= 0) {
-            throw new BadRequestException('Header x-empresa-id é obrigatório');
-        }
-
-        return id;
-    });
+  (_data: unknown, ctx: ExecutionContext): number => {
+    const { empresaId } = ctx
+      .switchToHttp()
+      .getRequest<RequisicaoAutenticada>();
+    if (empresaId === undefined) {
+      throw new InternalServerErrorException(
+        'A rota exige um contexto de empresa autorizado',
+      );
+    }
+    return empresaId;
+  },
+);

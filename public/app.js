@@ -1,4 +1,5 @@
 import { formatDateForInput, parseDateFromInput } from './date-format.js';
+import { cnpjValido, formatarCnpjDigitado, normalizarCnpj } from './cnpj.js';
 
 const app = document.querySelector('#app');
 const toastRegion = document.querySelector('#toast-region');
@@ -10,6 +11,7 @@ const navItems = [
   ['servicos', '◇', 'Serviços'],
 ];
 const state = {
+  usuario: null,
   empresa: null,
   page: 'dashboard',
   companies: [],
@@ -18,7 +20,10 @@ const state = {
   professionals: [],
   services: [],
   filters: { data: '', busca: '', status: 'AGENDADO' },
+  error: '',
 };
+
+const podeAdministrar = () => state.empresa?.papel === 'ADMIN';
 
 function escapeHtml(value = '') {
   return String(value).replace(/[&<>"']/g, (char) => ({
@@ -45,7 +50,11 @@ function apiError(payload, status) {
 
 async function request(path, options = {}) {
   const headers = { ...(options.headers || {}) };
-  if (state.empresa && !path.startsWith('/empresas')) headers['x-empresa-id'] = String(state.empresa.id);
+  const usuario = state.usuario;
+  if (state.empresa && !path.startsWith('/empresas') && !path.startsWith('/auth/')) {
+    headers['x-empresa-id'] = String(state.empresa.id);
+  }
+  if (options.method && !['GET', 'HEAD'].includes(options.method)) headers['x-navalha-request'] = '1';
   if (options.body && !(options.body instanceof FormData)) headers['Content-Type'] = 'application/json';
   let response;
   try {
@@ -58,27 +67,85 @@ async function request(path, options = {}) {
   if (text) {
     try { payload = JSON.parse(text); } catch { payload = text; }
   }
-  if (!response.ok) throw new Error(apiError(payload, response.status));
+  if (!response.ok) {
+    if (response.status === 401 && usuario && state.usuario === usuario && path !== '/auth/login') {
+      voltarAoLogin('Sua sessão terminou. Entre novamente.');
+    }
+    throw Object.assign(new Error(apiError(payload, response.status)), { status: response.status });
+  }
   return payload;
 }
 
 function localDate(date = new Date()) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  const parts = new Intl.DateTimeFormat('pt-BR', {
+    timeZone: state.empresa.fusoHorario, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(date);
+  const partes = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${partes.year}-${partes.month}-${partes.day}`;
 }
 
 function formatDate(value, options = { day: '2-digit', month: 'short' }) {
-  return new Intl.DateTimeFormat('pt-BR', options).format(new Date(value));
+  return new Intl.DateTimeFormat('pt-BR', { ...options, timeZone: state.empresa.fusoHorario }).format(new Date(value));
 }
 
 function formatTime(value) {
-  return new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' }).format(new Date(value));
+  return formatDate(value, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 }
 
 function money(value) {
   return Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
+function limparEmpresa() {
+  Object.assign(state, {
+    empresa: null, appointments: [], customers: [], professionals: [], services: [],
+    filters: { data: '', busca: '', status: 'AGENDADO' },
+  });
+  document.querySelector('.modal-backdrop')?.remove();
+}
+
+function voltarAoLogin(mensagem = '') {
+  limparEmpresa();
+  Object.assign(state, { usuario: null, companies: [], error: '' });
+  toastRegion.replaceChildren();
+  app.innerHTML = `
+    <main class="company-screen">
+      <div class="company-heading"><span class="brand-mark">N</span><h1>Entrar no Navalha</h1></div>
+      <form id="login-form" class="panel login-panel">
+        ${mensagem ? `<p class="inline-error" role="alert">${escapeHtml(mensagem)}</p>` : ''}
+        ${field('E-mail', 'email', 'email')}
+        ${field('Senha', 'senha', 'password')}
+        <button class="button" type="submit">Entrar</button>
+      </form>
+    </main>`;
+  const form = document.querySelector('#login-form');
+  form.elements.email.autocomplete = 'username';
+  form.elements.email.maxLength = 191;
+  form.elements.senha.autocomplete = 'current-password';
+  form.elements.senha.maxLength = 128;
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const submit = form.querySelector('button');
+    submit.disabled = true;
+    const body = JSON.stringify(Object.fromEntries(new FormData(form)));
+    form.elements.senha.value = '';
+    try {
+      state.usuario = await request('/auth/login', { method: 'POST', body });
+      await companyScreen();
+    } catch (error) {
+      formError(form, error);
+      submit.disabled = false;
+    }
+  });
+}
+
+async function iniciar() {
+  try {
+    state.usuario = await request('/auth/sessao');
+    await companyScreen();
+  } catch (error) {
+    voltarAoLogin(error.status === 401 ? '' : error.message);
+  }
 }
 
 function renderCompanies() {
@@ -88,7 +155,7 @@ function renderCompanies() {
         <strong>${escapeHtml(company.nome)}</strong>
         <span>${company.ativa ? 'Empresa ativa · ' : 'Inativa · '}${escapeHtml(company.telefone || 'Toque para entrar')}</span>
       </button>`).join('')
-    : '<div class="empty-state panel"><div class="empty-symbol">＋</div><strong>Nenhuma empresa cadastrada</strong><p>Cadastre a primeira barbearia para começar.</p></div>';
+    : '<div class="empty-state panel"><strong>Nenhuma empresa disponível para sua conta</strong></div>';
 
   app.innerHTML = `
     <main class="company-screen">
@@ -96,10 +163,13 @@ function renderCompanies() {
         <span class="brand-mark">N</span>
         <div class="eyebrow">Recepção · operação diária</div>
         <h1>Qual barbearia<br>vamos atender?</h1>
-        <p>Escolha uma empresa para abrir a agenda. Os dados e atendimentos ficam separados por barbearia.</p>
+        <p>Escolha uma empresa para abrir a agenda.</p>
       </div>
       <div class="company-list">${list}</div>
-      <div class="company-actions"><button class="button" data-action="new-company">＋ Cadastrar empresa</button></div>
+      <div class="company-actions">
+        ${state.usuario.podeCriarEmpresa ? '<button class="button" data-action="new-company">＋ Cadastrar empresa</button>' : ''}
+        <button class="button secondary" data-action="logout">Sair</button>
+      </div>
       ${state.error ? `<p class="inline-error" style="max-width:520px;margin:16px auto 0">${escapeHtml(state.error)}</p>` : ''}
     </main>`;
 }
@@ -116,12 +186,13 @@ function renderShell() {
         <div class="sidebar-bottom">
           <div class="company-chip"><small>Você está operando</small><strong>${escapeHtml(state.empresa.nome)}</strong></div>
           <button class="switch-company" data-action="switch-company"><span class="nav-icon">⇄</span>Alterar empresa</button>
+          <button class="switch-company" data-action="logout"><span class="nav-icon">↪</span>Sair</button>
         </div>
       </aside>
       <main class="main-panel">
         <div class="topline">
           <p>Empresa atual: <strong>${escapeHtml(state.empresa.nome)}</strong></p>
-          <div class="top-actions"><span class="avatar">AT</span></div>
+          <div class="top-actions">${podeAdministrar() ? '<button class="button secondary" data-action="edit-company">Editar empresa</button>' : ''}<span class="avatar">AT</span></div>
         </div>
         <div id="page-content"><div class="empty-state"><div class="empty-symbol">◌</div><p>Carregando dados...</p></div></div>
       </main>
@@ -129,12 +200,14 @@ function renderShell() {
 }
 
 async function loadData() {
+  const empresa = state.empresa;
   const [appointments, customers, professionals, services] = await Promise.all([
     request('/agendamentos'),
     request('/clientes'),
     request('/profissionais'),
     request('/servicos'),
   ]);
+  if (state.empresa !== empresa) return;
   state.appointments = appointments;
   state.customers = customers;
   state.professionals = professionals;
@@ -180,15 +253,16 @@ function appointmentRows(appointments, actions = false) {
 
 function renderDashboard() {
   const pending = state.appointments.filter((appointment) => appointment.status === 'AGENDADO');
-  const today = pending.filter((appointment) => localDate(new Date(appointment.inicio)) === localDate());
+  const dataHoje = localDate();
+  const today = state.appointments.filter((appointment) => localDate(new Date(appointment.inicio)) === dataHoje);
   const late = pending.filter((appointment) => new Date(appointment.fim) < new Date());
   const next = [...pending].sort((a, b) => new Date(a.inicio) - new Date(b.inicio)).slice(0, 8);
-  const dateLabel = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
+  const dateLabel = formatDate(new Date(), { weekday: 'long', day: 'numeric', month: 'long' });
   return `
     <div class="page-heading"><div><div class="eyebrow">Sua recepção, em um só lugar</div><h1>Bom trabalho.</h1><p>${dateLabel}</p></div><button class="button" data-action="new-appointment">＋ Novo agendamento</button></div>
     ${late.length ? `<div class="notice">⚠ <strong>${late.length} atendimento${late.length > 1 ? 's' : ''} passou${late.length > 1 ? 'ram' : ''} do horário</strong> e ainda está${late.length > 1 ? 'ão' : ''} pendente${late.length > 1 ? 's' : ''}. Confira se foi concluído, cancelado ou se o cliente faltou.</div>` : ''}
     <div class="stats">
-      <div class="stat-card"><span>Atendimentos de hoje</span><strong>${today.length}</strong><small class="stat-note">Total na agenda de hoje</small></div>
+      <div class="stat-card"><span>Agendamentos de hoje</span><strong>${today.length}</strong><small class="stat-note">Todos os status</small></div>
       <div class="stat-card"><span>Pendentes de finalização</span><strong>${pending.length}</strong><small class="stat-note">Aguardando conclusão ou desfecho</small></div>
       <div class="stat-card"><span>Clientes cadastrados</span><strong>${state.customers.length}</strong><small class="stat-note">Nesta empresa</small></div>
     </div>
@@ -224,15 +298,20 @@ function renderCustomers() {
 }
 
 function renderProfessionals() {
-  const rows = state.professionals.map((person) => `<tr><td><span class="primary-cell">${escapeHtml(person.nome)}</span></td><td><span class="badge ${person.ativo ? 'done' : 'cancelled'}">${person.ativo ? 'Ativo' : 'Inativo'}</span></td><td>${person.ativo ? `<button class="table-action" data-toggle-professional="${person.id}" data-next="false">Desativar</button>` : `<button class="table-action" data-toggle-professional="${person.id}" data-next="true">Reativar</button>`}</td></tr>`).join('');
-  return `<div class="page-heading"><div><div class="eyebrow">Equipe</div><h1>Profissionais</h1><p>Desative quem saiu da equipe para preservar o histórico de atendimentos.</p></div><button class="button" data-action="new-professional">＋ Novo profissional</button></div>
-    <div class="panel table-wrap"><table><thead><tr><th>Profissional</th><th>Status</th><th>Ação</th></tr></thead><tbody>${rows || '<tr><td colspan="3"><div class="empty-state"><strong>Nenhum profissional cadastrado</strong><p>Adicione a equipe para começar a montar a agenda.</p></div></td></tr>'}</tbody></table></div>`;
+  const admin = podeAdministrar();
+  const rows = state.professionals.map((person) => {
+    const acao = person.ativo ? 'Desativar' : 'Reativar';
+    return `<tr><td><span class="primary-cell">${escapeHtml(person.nome)}</span></td><td><span class="badge ${person.ativo ? 'done' : 'cancelled'}">${person.ativo ? 'Ativo' : 'Inativo'}</span></td>${admin ? `<td><button class="table-action" data-toggle-professional="${person.id}" data-next="${!person.ativo}">${acao}</button></td>` : ''}</tr>`;
+  }).join('');
+  return `<div class="page-heading"><div><div class="eyebrow">Equipe</div><h1>Profissionais</h1></div>${admin ? '<button class="button" data-action="new-professional">＋ Novo profissional</button>' : ''}</div>
+    <div class="panel table-wrap"><table><thead><tr><th>Profissional</th><th>Status</th>${admin ? '<th>Ação</th>' : ''}</tr></thead><tbody>${rows || `<tr><td colspan="${admin ? 3 : 2}"><div class="empty-state"><strong>Nenhum profissional cadastrado</strong></div></td></tr>`}</tbody></table></div>`;
 }
 
 function renderServices() {
-  const rows = state.services.map((service) => `<tr><td><span class="primary-cell">${escapeHtml(service.nome)}</span></td><td>${service.duracaoMin} min</td><td>${money(service.preco)}</td><td><button class="table-action" data-edit-service="${service.id}">Editar</button></td></tr>`).join('');
-  return `<div class="page-heading"><div><div class="eyebrow">Catálogo</div><h1>Serviços</h1><p>Atualizações de preço valem para novos agendamentos; os antigos preservam o valor cobrado.</p></div><button class="button" data-action="new-service">＋ Novo serviço</button></div>
-    <div class="panel table-wrap"><table><thead><tr><th>Serviço</th><th>Duração</th><th>Preço</th><th>Ação</th></tr></thead><tbody>${rows || '<tr><td colspan="4"><div class="empty-state"><strong>Nenhum serviço cadastrado</strong><p>Crie serviços para usar no agendamento.</p></div></td></tr>'}</tbody></table></div>`;
+  const admin = podeAdministrar();
+  const rows = state.services.map((service) => `<tr><td><span class="primary-cell">${escapeHtml(service.nome)}</span></td><td>${service.duracaoMin} min</td><td>${money(service.preco)}</td>${admin ? `<td><button class="table-action" data-edit-service="${service.id}">Editar</button></td>` : ''}</tr>`).join('');
+  return `<div class="page-heading"><div><div class="eyebrow">Catálogo</div><h1>Serviços</h1></div>${admin ? '<button class="button" data-action="new-service">＋ Novo serviço</button>' : ''}</div>
+    <div class="panel table-wrap"><table><thead><tr><th>Serviço</th><th>Duração</th><th>Preço</th>${admin ? '<th>Ação</th>' : ''}</tr></thead><tbody>${rows || `<tr><td colspan="${admin ? 4 : 3}"><div class="empty-state"><strong>Nenhum serviço cadastrado</strong></div></td></tr>`}</tbody></table></div>`;
 }
 
 function renderPage() {
@@ -271,10 +350,14 @@ function formError(form, error) {
 }
 
 async function refresh() {
+  const empresa = state.empresa;
+  if (!empresa) return;
   try {
     await loadData();
+    if (state.empresa !== empresa) return;
     state.error = '';
   } catch (error) {
+    if (state.empresa !== empresa) return;
     state.error = error.message;
     toast(error.message, 'error');
   }
@@ -289,48 +372,76 @@ async function chooseCompany(id) {
     toast('Esta empresa está inativa e não pode ser operada.', 'error');
     return;
   }
+  limparEmpresa();
   state.empresa = company;
   state.page = 'dashboard';
+  renderShell();
   await refresh();
 }
 
 async function companyScreen() {
+  const usuario = state.usuario;
+  if (!usuario) return;
+  state.error = '';
   try {
-    state.companies = await request('/empresas');
+    const empresas = await request('/empresas');
+    if (state.usuario !== usuario) return;
+    state.companies = empresas;
   } catch (error) {
+    if (state.usuario !== usuario) return;
     state.error = error.message;
   }
   renderCompanies();
 }
 
-function openCompanyForm() {
-  const modal = showModal('Cadastrar empresa', `<form id="company-form"><div class="form-grid">
-    ${field('Nome da barbearia', 'nome', 'text', '', true, 'Ex.: Barbearia Central')}
-    ${field('CNPJ (12 dígitos)', 'cnpj', 'text', '', true, '00.000.000/0000')}
-    ${field('Telefone (opcional)', 'telefone', 'tel', '', false, '(11) 3333-4444')}
-  </div><div class="form-footer"><button type="button" class="button secondary" data-close-modal>Cancelar</button><button class="button">Cadastrar e continuar</button></div></form>`, 'PRIMEIROS PASSOS');
+function openCompanyForm(company) {
+  const sessao = state.usuario;
+  const cnpjInicial = formatarCnpjDigitado(company?.cnpj ?? '');
+  const modal = showModal(company ? 'Editar empresa' : 'Cadastrar empresa', `<form id="company-form"><div class="form-grid">
+    ${field('Nome da barbearia', 'nome', 'text', company?.nome, true, 'Ex.: Barbearia Central')}
+    ${field('CNPJ (14 posições)', 'cnpj', 'text', cnpjInicial, true, '00.000.000/0000-00')}
+    ${field('Telefone (opcional)', 'telefone', 'tel', company?.telefone ?? '', false, '(11) 3333-4444')}
+    ${field('Fuso horário (IANA)', 'fusoHorario', 'text', company?.fusoHorario ?? 'America/Sao_Paulo', true)}
+  </div>
+  ${company && !cnpjValido(cnpjInicial) ? '<p class="hint">O CNPJ anterior pode ser atualizado com as 14 posições do cadastro oficial.</p>' : ''}
+  <div class="form-footer"><button type="button" class="button secondary" data-close-modal>Cancelar</button><button class="button" type="submit">${company ? 'Salvar empresa' : 'Cadastrar e continuar'}</button></div></form>`, 'EMPRESA');
   const form = modal.querySelector('form');
   const cnpj = form.elements.cnpj;
-  cnpj.inputMode = 'numeric';
-  cnpj.maxLength = 15;
+  cnpj.maxLength = 18;
   cnpj.addEventListener('input', () => {
-    const digits = cnpj.value.replace(/\D/g, '').slice(0, 12);
-    cnpj.value = digits
-      .replace(/^(\d{2})(\d)/, '$1.$2')
-      .replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3')
-      .replace(/^(\d{2})\.(\d{3})\.(\d{3})(\d)/, '$1.$2.$3/$4');
+    cnpj.value = formatarCnpjDigitado(cnpj.value);
+    cnpj.setCustomValidity('');
   });
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const form = event.currentTarget;
     const data = Object.fromEntries(new FormData(form));
+    if (company && cnpj.value === cnpjInicial) {
+      delete data.cnpj;
+    } else if (cnpjValido(cnpj.value)) {
+      data.cnpj = normalizarCnpj(cnpj.value);
+    } else {
+      cnpj.setCustomValidity('Informe um CNPJ válido com 14 posições.');
+      cnpj.reportValidity();
+      return;
+    }
+    data.fusoHorario = data.fusoHorario.trim();
+    const submit = form.querySelector('button[type="submit"]');
+    submit.disabled = true;
     try {
-      const company = await request('/empresas', { method: 'POST', body: JSON.stringify(data) });
+      const salva = await request(company ? `/empresas/${company.id}` : '/empresas', {
+        method: company ? 'PATCH' : 'POST',
+        body: JSON.stringify(data),
+      });
       modal.remove();
-      state.companies.push(company);
-      await chooseCompany(company.id);
-      toast('Empresa cadastrada.');
-    } catch (error) { formError(form, error); }
+      if (state.usuario !== sessao || (company && state.empresa !== company)) return;
+      const atualizada = { ...company, ...salva };
+      state.companies = [...state.companies.filter((item) => item.id !== atualizada.id), atualizada];
+      await chooseCompany(atualizada.id);
+      toast(company ? 'Empresa atualizada.' : 'Empresa cadastrada.');
+    } catch (error) {
+      formError(form, error);
+      submit.disabled = false;
+    }
   });
 }
 
@@ -400,6 +511,7 @@ function openAppointmentForm(prefilledCustomerId) {
   const selectedIds = () => [...form.querySelectorAll('input[name="servicoIds"]:checked')].map((input) => input.value);
   let selectedSlot = null;
   let activeCustomerSuggestion = -1;
+  let consultaAtual = 0;
 
   function hideCustomerSuggestions() {
     customerSuggestions.hidden = true;
@@ -501,6 +613,7 @@ function openAppointmentForm(prefilledCustomerId) {
   });
 
   async function findSlots() {
+    const consulta = ++consultaAtual;
     selectedSlot = null;
     form.elements.inicio.value = '';
     const services = selectedIds();
@@ -519,10 +632,10 @@ function openAppointmentForm(prefilledCustomerId) {
     const duration = [...form.querySelectorAll('input[name="servicoIds"]:checked')].reduce((sum, input) => sum + Number(input.dataset.duration), 0);
     modal.querySelector('#duration-hint').textContent = `Duração estimada: ${duration} min · Total: ${money([...form.querySelectorAll('input[name="servicoIds"]:checked')].reduce((sum, input) => sum + Number(input.dataset.price), 0))}`;
     slots.innerHTML = '<span class="hint">Consultando disponibilidade...</span>';
-    const timezoneOffset = new Date(`${date}T12:00:00`).getTimezoneOffset();
-    const query = new URLSearchParams({ profissionalId, data: date, servicoIds: services.join(','), timezoneOffset: String(timezoneOffset) });
+    const query = new URLSearchParams({ profissionalId, data: date, servicoIds: services.join(',') });
     try {
       const result = await request(`/agendamentos/disponibilidade?${query}`);
+      if (consulta !== consultaAtual || !form.isConnected) return;
       slots.innerHTML = result.horarios.length
         ? result.horarios.map((iso) => `<button type="button" class="slot" data-slot="${iso}">${formatTime(iso)}</button>`).join('')
         : '<span class="hint">Não há horários livres para esta duração e data. Tente outra data ou profissional.</span>';
@@ -533,6 +646,7 @@ function openAppointmentForm(prefilledCustomerId) {
         form.elements.inicio.value = selectedSlot;
       }));
     } catch (error) {
+      if (consulta !== consultaAtual || !form.isConnected) return;
       slots.innerHTML = `<span class="inline-error">${escapeHtml(error.message)}</span>`;
     }
   }
@@ -561,7 +675,6 @@ function openAppointmentForm(prefilledCustomerId) {
       profissionalId: Number(form.elements.profissionalId.value),
       inicio: selectedSlot,
       servicoIds: selectedIds().map(Number),
-      timezoneOffset: new Date(`${date}T12:00:00`).getTimezoneOffset(),
     };
     const submit = form.querySelector('button[type="submit"], .form-footer .button:not(.secondary)');
     submit.disabled = true;
@@ -651,15 +764,26 @@ document.addEventListener('click', async (event) => {
     return;
   }
   const action = event.target.closest('[data-action]')?.dataset.action;
-  if (action === 'new-company') openCompanyForm();
+  if (action === 'new-company' && state.usuario?.podeCriarEmpresa) openCompanyForm();
+  if (action === 'edit-company' && podeAdministrar()) openCompanyForm(state.empresa);
   if (action === 'switch-company') {
-    state.empresa = null;
+    limparEmpresa();
+    app.innerHTML = '<main class="loading-screen"><p>Buscando suas empresas…</p></main>';
     await companyScreen();
+  }
+  if (action === 'logout') {
+    try {
+      await request('/auth/logout', { method: 'POST' });
+      voltarAoLogin();
+    } catch (error) {
+      if (state.usuario) toast(error.message, 'error');
+    }
+    return;
   }
   if (action === 'new-appointment') openAppointmentForm();
   if (action === 'new-customer') openCustomerForm();
-  if (action === 'new-professional') openProfessionalForm();
-  if (action === 'new-service') openServiceForm();
+  if (action === 'new-professional' && podeAdministrar()) openProfessionalForm();
+  if (action === 'new-service' && podeAdministrar()) openServiceForm();
   const companyId = event.target.closest('[data-company]')?.dataset.company;
   if (companyId) await chooseCompany(companyId);
   const finishId = event.target.closest('[data-finish]')?.dataset.finish;
@@ -667,9 +791,9 @@ document.addEventListener('click', async (event) => {
   const customerId = event.target.closest('[data-new-for-customer]')?.dataset.newForCustomer;
   if (customerId) openAppointmentForm(customerId);
   const serviceId = event.target.closest('[data-edit-service]')?.dataset.editService;
-  if (serviceId) openServiceForm(state.services.find((service) => service.id === Number(serviceId)));
+  if (serviceId && podeAdministrar()) openServiceForm(state.services.find((service) => service.id === Number(serviceId)));
   const professionalToggle = event.target.closest('[data-toggle-professional]');
-  if (professionalToggle) {
+  if (professionalToggle && podeAdministrar()) {
     professionalToggle.disabled = true;
     try {
       await request(`/profissionais/${professionalToggle.dataset.toggleProfessional}`, {
@@ -718,4 +842,4 @@ document.addEventListener('change', (event) => {
   renderPage();
 });
 
-companyScreen();
+iniciar();

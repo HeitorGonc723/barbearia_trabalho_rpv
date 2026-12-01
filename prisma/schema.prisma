@@ -18,13 +18,54 @@ model Empresa {
   cnpj          String         @unique
   telefone      String?
   ativa         Boolean        @default(true)
+  fusoHorario   String         @default("America/Sao_Paulo") @db.VarChar(100)
   criadoEm      DateTime       @default(now())
   clientes      Cliente[]
   profissionais Profissional[]
   servicos      Servico[]
   agendamentos  Agendamento[]
+  membros       MembroEmpresa[]
 
   @@map("empresas")
+}
+
+enum PapelEmpresa {
+  ADMIN
+  RECEPCAO
+}
+
+model Usuario {
+  id              Int             @id @default(autoincrement())
+  email           String          @unique
+  senhaHash       String
+  ativo           Boolean         @default(true)
+  podeCriarEmpresa Boolean        @default(false)
+  membros         MembroEmpresa[]
+  sessoes         Sessao[]
+
+  @@map("usuarios")
+}
+
+model MembroEmpresa {
+  usuarioId Int
+  empresaId Int
+  papel     PapelEmpresa
+  usuario   Usuario     @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  empresa   Empresa     @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+
+  @@id([usuarioId, empresaId])
+  @@index([empresaId])
+  @@map("membros_empresa")
+}
+
+model Sessao {
+  tokenHash String   @id @db.Char(64)
+  usuarioId Int
+  expiraEm  DateTime
+  usuario   Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId, expiraEm])
+  @@map("sessoes")
 }
 
 model Cliente {
@@ -84,6 +125,8 @@ model Agendamento {
   profissionalId Int?
   servicos       AgendamentoServico[]
 
+  @@index([empresaId, profissionalId, status, inicio], map: "agendamentos_disponibilidade_idx")
+  @@index([empresaId, inicio], map: "agendamentos_empresa_inicio_idx")
   @@map("agendamentos")
 }
 
